@@ -25,6 +25,7 @@
 8. [Side Quest: Model Tambahan](#8-side-quest-model-tambahan)
 9. [Struktur Proyek dan Artefak](#9-struktur-proyek-dan-artefak)
 10. [Keterbatasan dan Tindak Lanjut](#10-keterbatasan-dan-tindak-lanjut)
+11. [Model AI](#11-model-ai)
 
 ---
 
@@ -57,7 +58,7 @@ Masalah teknis yang menjadi fokus:
 | `order_items.json` | 4.200 baris item order — tim Data Science |
 | `association_rules.json` | 28 pasangan benchmark (support, confidence, lift, label `VALID_RULE`) — tim Data Science; dipakai untuk validasi hasil hitung ulang |
 | `seed_kriyatack_recommendations.sql` | Seed tabel users, products, orders, order_items, association_rules — tim Data Science |
-| `Data_Recomendation.xlsx` | Berisi stub matriks user–item dan split evaluasi. Nama file di Drive sudah disamakan dengan yang dicari notebook (`Data_Recomendation.xlsx`). Pada eksekusi notebook yang dipakai untuk README ini, nama file masih `Data Recomendation.xlsx` (pakai spasi) sehingga pemeriksaan Excel dilewati; jalankan ulang sel 1 untuk memastikan pemeriksaannya |
+| `Data_Recomendation.xlsx` | Stub matriks user–item dan split evaluasi dari handoff, dipakai hanya untuk validasi silang. Pemeriksaan pada run notebook 19 Des 2026 menemukan: split tim (1.260 baris holdout, 715 user) cocok dengan `eval_split` Excel; jumlah user unik di `Order_Items_Stage1` adalah 1.037, bukan 1.204 seperti di sheet Assumptions; kolom `purchase_order_count` pada stub sama dengan jumlah order seluruh periode di 100% baris (bocor ke holdout), sehingga stub tidak dipakai sebagai fitur |
 
 Tidak ada API data publik, dataset publik, maupun data pribadi yang digunakan.
 
@@ -142,7 +143,7 @@ Uji signifikansi konfigurasi terpilih (selisih, CI95):
 | Trending Popularity | 0,340 | 0,723 | 0,797 | 0,600 | 0,539 |
 | **Popularity** | 0,340 | 0,723 | 0,797 | 0,597 | 0,534 |
 | History (repeat) | 0,340 | 0,723 | 0,797 | 0,597 | 0,534 |
-| User-KNN CF | 0,331 | 0,706 | 0,786 | 0,572 | 0,505 |
+| User-KNN CF | 0,332 | 0,710 | 0,792 | 0,579 | 0,513 |
 | Hybrid | 0,323 | 0,699 | 0,778 | 0,562 | 0,496 |
 | ALS (implicit MF) | 0,322 | 0,698 | 0,769 | 0,560 | 0,495 |
 | Item-KNN CF | 0,309 | 0,669 | 0,759 | 0,542 | 0,477 |
@@ -172,7 +173,7 @@ Uji signifikansi konfigurasi terpilih (selisih, CI95):
 |---|---|---|
 | SVD (MF) | +0,006 [−0,008; 0,020] setara | −0,016 [−0,047; 0,011] setara |
 | Trending Popularity | +0,003 [−0,008; 0,015] setara | −0,002 [−0,016; 0,011] setara |
-| User-KNN CF | −0,025 [−0,042; −0,007] **lebih buruk** | −0,025 [−0,060; 0,006] setara |
+| User-KNN CF | −0,018 [−0,035; −0,000] **lebih buruk** | −0,025 [−0,060; 0,006] setara |
 | Hybrid | −0,034 [−0,055; −0,014] **lebih buruk** | −0,003 [−0,031; 0,024] setara |
 | ALS | −0,037 [−0,064; −0,010] **lebih buruk** | −0,050 [−0,076; −0,025] **lebih buruk** |
 | Item-KNN CF | −0,055 [−0,082; −0,026] **lebih buruk** | −0,062 [−0,094; −0,033] **lebih buruk** |
@@ -198,13 +199,13 @@ Deep learning (TensorFlow/NCF) **tidak dipakai**: ≈ 2,3 order/user dan 8 item 
 
 ```
 Notebook (training, evaluasi) ──► artifacts/ (JSON, SQL, joblib)
-                                      │
-                       ┌──────────────┴──────────────┐
-                       ▼                             ▼
-   recommender_bundle.joblib ──► FastAPI            Seed SQL ke database
-                                    │
-                                    ▼
-                  Azure App Service ──► website (Fullstack)
+                                        │
+                         ┌──────────────┴──────────────┐
+                         ▼                             ▼
+     recommender_bundle.joblib ──► FastAPI       Seed SQL ke database
+                                        │
+                                        ▼
+                         Azure App Service ──► website (Fullstack)
 ```
 
 - API dibuat dengan **FastAPI** dan di-deploy ke **Azure App Service** (region `southeastasia`, tier B1) memakai **Azure CLI**. Server dijalankan dengan `gunicorn` + `uvicorn.workers.UvicornWorker`.
@@ -219,12 +220,12 @@ Isi folder deploy (`deploy.zip`):
 kriyatrack-deploy/
 ├── app/
 │   ├── __init__.py
-│   └── main.py                    # kode API (FastAPI)
+│   └── main.py                      # kode API (FastAPI)
 ├── artifacts/
-│   ├── recommender_bundle.joblib  # model hasil notebook
-│   └── model_card.json            # metadata dan metrik model
-├── recsys.py                      # wajib ikut: dipakai joblib
-├── requirements.txt               # library untuk server
+│   ├── recommender_bundle.joblib    # model hasil notebook
+│   └── model_card.json              # metadata dan metrik model
+├── recsys.py                        # wajib ikut: dipakai joblib
+├── requirements.txt                 # library untuk server
 └── .deployment
 ```
 
@@ -304,11 +305,11 @@ az webapp up --name kriyatrack-a26cs288 --resource-group rg-kriyatrack --runtime
 
 # 4. Startup command
 az webapp config set --resource-group rg-kriyatrack --name kriyatrack-a26cs288 \
-    --startup-file "gunicorn -w 2 -k uvicorn.workers.UvicornWorker app.main:app --bind 0.0.0.0:8000 --timeout 180"
+  --startup-file "gunicorn -w 2 -k uvicorn.workers.UvicornWorker app.main:app --bind 0.0.0.0:8000 --timeout 180"
 
 # 5. Build otomatis dan CORS
 az webapp config appsettings set --resource-group rg-kriyatrack --name kriyatrack-a26cs288 \
-    --settings SCM_DO_BUILD_DURING_DEPLOYMENT=true ALLOWED_ORIGINS="*"
+  --settings SCM_DO_BUILD_DURING_DEPLOYMENT=true ALLOWED_ORIGINS="*"
 ```
 
 `ALLOWED_ORIGINS="*"` cukup untuk masa pengembangan; ganti dengan domain website setelah tersedia. Untuk memperbarui model, ganti `artifacts/recommender_bundle.joblib` dan `artifacts/model_card.json`, lalu jalankan ulang langkah 3.
@@ -325,7 +326,7 @@ Setelah presentasi selesai, hapus resource agar kredit Azure tidak terpakai: `az
 cd kriyatrack-deploy
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload     # buka http://127.0.0.1:8000/docs
+uvicorn app.main:app --reload                        # buka http://127.0.0.1:8000/docs
 ```
 
 **Notebook:**
@@ -369,7 +370,7 @@ Teknik yang diterapkan adalah **penyetelan hyperparameter (grid search pada spli
 |---|---|---|---|---|
 | SVD (MF) | discovery | 0,405 | 0,566 | `implicit`, 1 komponen |
 | ALS | discovery | 0,374 | 0,527 | `implicit`, 2 faktor |
-| User-KNN CF | discovery | 0,509 | 0,567 | `binary`, 10 tetangga |
+| User-KNN CF | discovery | 0,509 | 0,571 | `binary`, 10 tetangga |
 | Item-KNN CF | discovery | 0,525 | 0,546 | `count`, 5 tetangga |
 | Content-Based | discovery | 0,397 | 0,484 | tanpa bobot harga, `binary` |
 | Association Rules | discovery | 0,482 | 0,523 | confidence, `min_lift` 1,2 |
@@ -463,28 +464,28 @@ Susunan folder `capstone` di Google Drive:
 
 ```
 capstone/
-├── README.md                                 # dokumen ini
-├── KriyaTrack_Recommender_System.ipynb       # notebook utama (EDA, model, evaluasi, ekspor)
-├── recsys.py                                 # kode model (dipakai notebook dan backend)
-├── test_recsys.py                            # 36 pengujian pytest
-├── requirements.txt                          # dependensi training/notebook
-├── deploy.zip                                # folder deploy API (FastAPI + bundle model)
-├── PANDUAN_DEPLOY_API_KRIYATRACK.md          # panduan deploy Azure, endpoint, Postman
-├── PENJELASAN_PROJECT_KRIYATRACK.md          # penjelasan project untuk pembaca baru
-├── seed_kriyatack_recommendations.sql        # seed data awal dari tim Data Science
+├── README.md                              # dokumen ini
+├── KriyaTrack_Recommender_System.ipynb    # notebook utama (EDA, model, evaluasi, ekspor)
+├── recsys.py                              # kode model (dipakai notebook dan backend)
+├── test_recsys.py                         # 36 pengujian pytest
+├── requirements.txt                       # dependensi training/notebook
+├── deploy.zip                             # folder deploy API (FastAPI + bundle model)
+├── PANDUAN_DEPLOY_API_KRIYATRACK.md       # panduan deploy Azure, endpoint, Postman
+├── PENJELASAN_PROJECT_KRIYATRACK.md       # penjelasan project untuk pembaca baru
+├── seed_kriyatack_recommendations.sql     # seed data awal dari tim Data Science
 ├── data/
 │   ├── users.json, products.json, orders.json, order_items.json
 │   ├── association_rules.json
 │   └── Data_Recomendation.xlsx
 └── artifacts/
-    ├── fbt_recommendations.json              # Top-5 FBT per produk induk (40 baris)
-    ├── fbt_recommendations_variant.json      # Top-5 FBT per varian (125 baris)
-    ├── user_recommendations.json             # Top-5 per user, mode discovery dan repeat_ok (9.613 baris)
-    ├── popular_products.json                 # produk terlaris (fallback cold-start)
+    ├── fbt_recommendations.json           # Top-5 FBT per produk induk (40 baris)
+    ├── fbt_recommendations_variant.json   # Top-5 FBT per varian (125 baris)
+    ├── user_recommendations.json          # Top-5 per user, mode discovery dan repeat_ok (9.613 baris)
+    ├── popular_products.json              # produk terlaris (fallback cold-start)
     ├── mined_rules.json, mined_rules_variant.json   # seluruh aturan FP-Growth
-    ├── seed_recommendation_outputs.sql       # 4 tabel rec_* + INSERT
-    ├── recommender_bundle.joblib             # model terlatih + RecommenderService
-    └── model_card.json                       # konfigurasi, metrik, versi library
+    ├── seed_recommendation_outputs.sql    # 4 tabel rec_* + INSERT
+    ├── recommender_bundle.joblib          # model terlatih + RecommenderService
+    └── model_card.json                    # konfigurasi, metrik, versi library
 ```
 
 Folder `__pycache__/` di Drive hanya berisi file `.pyc` hasil eksekusi Python dan tidak diperlukan; boleh dihapus.
@@ -501,7 +502,7 @@ Tabel database: `rec_frequently_bought_together` (40 baris), `rec_frequently_bou
 - Katalog hanya 8 produk induk, sehingga banyak model berperilaku sama dan metrik sensitif terhadap baseline acak.
 - Evaluasi per-user memakai ±715 user (±528 pada `discovery`), CI cukup lebar sehingga selisih kecil tidak dapat dibedakan dari noise.
 - Evaluasi bersifat offline; dampak nyata pada klik/konversi perlu diukur lewat A/B test.
-- Pemeriksaan terkait file Excel dilewati pada eksekusi notebook yang dilaporkan di sini, karena saat itu nama file di Drive (`Data Recomendation.xlsx`, pakai spasi) tidak sama dengan yang dicari notebook. Nama file sudah diperbaiki menjadi `Data_Recomendation.xlsx`; hasil pemeriksaannya baru tercatat setelah notebook dijalankan ulang.
+- Pemeriksaan terhadap file handoff `Data_Recomendation.xlsx` menemukan jumlah user unik yang tidak sama dengan sheet Assumptions (1.037 vs 1.204) dan kebocoran `purchase_order_count` pada stub matriks; stub tidak digunakan sebagai fitur. Split evaluasi tim tetap cocok dengan `eval_split` Excel.
 
 **Tindak lanjut**
 
@@ -510,3 +511,27 @@ Tabel database: `rec_frequently_bought_together` (40 baris), `rec_frequently_bou
 3. Retrain berkala dengan menjalankan ulang notebook dan pantau drift lift dan HitRate.
 4. Saat data transaksi asli tersedia, jalankan ulang seluruh pipeline dan pertimbangkan sinyal klik/add-to-cart; aturan seleksi otomatis akan memilih model personalisasi jika terbukti lebih baik.
 5. Rencanakan A/B test (FBT baru vs aturan README handoff).
+
+---
+
+## 11. Model AI
+
+Model rekomendasi (aturan asosiasi FP-Growth, FBT level produk induk dan varian, serta Popularity untuk "Rekomendasi Untukmu") disimpan dalam satu berkas bundle dan diunggah ke Google Drive pribadi. Akun **capstone@student.devacademy.id** diberi akses untuk melihat dan mengunduh berkas ini.
+
+| Item | Keterangan |
+|---|---|
+| **Berkas model** | `recommender_bundle.joblib` (±43 KB) |
+| **Link Google Drive** | https://drive.google.com/file/d/1ddseq4pF7tIB1lSJCyKtQWP89GGU4wMQ/view?usp=drivesdk |
+| **Akses** | capstone@student.devacademy.id (lihat dan unduh) |
+| **Versi model** | 1.1.0, dilatih 2026-12-19 (`model_card.json`) |
+| **Metadata dan metrik** | `artifacts/model_card.json` |
+| **Lingkungan pelatihan** | Python 3.13, scikit-learn 1.6.1, pandas 2.2.3, mlxtend 0.23.4 |
+
+**Cara memakai:** letakkan `recommender_bundle.joblib` di folder `artifacts/` dan pastikan `recsys.py` berada di folder proyek (atau di `PYTHONPATH`), karena joblib membutuhkan kelas di dalamnya untuk memuat model.
+
+```python
+import joblib
+bundle = joblib.load("artifacts/recommender_bundle.joblib")
+```
+
+Model yang sama dipakai oleh API di Azure (lihat bagian 4). Detail evaluasi dan perbandingan model ada di bagian 3 dan 7.
